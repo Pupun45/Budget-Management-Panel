@@ -1,6 +1,6 @@
 // src/components/ExpenseForm.jsx
 import { useState, useEffect, useRef } from 'react';
-import { getTodayString, getMonthKey } from '../utils/helpers';
+import { getTodayString, getMonthKey, getCurrentMonthKey, formatMonthLabel } from '../utils/helpers';
 
 const EMPTY_FORM = {
   name: '',
@@ -104,10 +104,19 @@ export default function ExpenseForm({ onAdd, editingExpense, onEditSave, onEditC
     if (e.target === e.currentTarget) handleCancel();
   }
 
-  // Filter budget plans for the selected date's month
-  const selectedMonthKey = form.date ? getMonthKey(form.date) : '';
-  const monthPlans = (budgetPlans || []).filter(p => !p.monthKey || p.monthKey === selectedMonthKey);
-  const otherPlans = (budgetPlans || []).filter(p => p.monthKey && p.monthKey !== selectedMonthKey);
+  // Filter budget plans strictly for this expense date's month (do NOT show old or other month data)
+  const expenseMonthKey = form.date ? getMonthKey(form.date) : getCurrentMonthKey();
+  const monthPlans = (budgetPlans || []).filter(p => {
+    const pMonth = p.monthKey || (p.createdAt ? getMonthKey(p.createdAt) : '');
+    return pMonth === expenseMonthKey;
+  });
+
+  // Clear selected plan if it doesn't belong to the selected month's plans
+  useEffect(() => {
+    if (form.planId && monthPlans.length > 0 && !monthPlans.some(p => p.id === form.planId)) {
+      setForm(prev => ({ ...prev, planId: '' }));
+    }
+  }, [form.date, monthPlans]); // eslint-disable-line
 
   if (!isOpen && !isEditing) return null;
 
@@ -229,22 +238,22 @@ export default function ExpenseForm({ onAdd, editingExpense, onEditSave, onEditC
                 onChange={handleChange}
                 style={{ cursor: 'pointer', height: '42px' }}
               >
-                <option value="">-- Select Budget Plan (Optional) --</option>
+                <option value="">
+                  {monthPlans.length === 0
+                    ? `-- No Target Budget for ${formatMonthLabel(expenseMonthKey)} --`
+                    : '-- Select Budget Plan (Optional) --'}
+                </option>
                 {monthPlans.map(plan => (
                   <option key={plan.id} value={plan.id}>
                     {plan.name} (Budget: ₹{Number(plan.targetBudget || 0).toLocaleString('en-IN')})
                   </option>
                 ))}
-                {otherPlans.length > 0 && (
-                  <optgroup label="Other Months">
-                    {otherPlans.map(plan => (
-                      <option key={plan.id} value={plan.id}>
-                        {plan.name} ({plan.monthKey})
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
               </select>
+              <span className="input-hint" style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
+                {monthPlans.length === 0
+                  ? `No Target Budget created for ${formatMonthLabel(expenseMonthKey)}. Create one in the Target Budget tab.`
+                  : `Showing Target Budget plans created for ${formatMonthLabel(expenseMonthKey)} only.`}
+              </span>
             </div>
 
           </div>

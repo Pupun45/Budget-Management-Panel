@@ -26,6 +26,7 @@ function getCategoryMeta(categoryName) {
 function PlanFormModal({ isOpen, onClose, onSave, editingPlan, selectedMonth }) {
   const [name, setName] = useState(editingPlan ? editingPlan.name : '');
   const [targetBudget, setTargetBudget] = useState(editingPlan ? editingPlan.targetBudget : '');
+  const [month, setMonth] = useState(editingPlan ? (editingPlan.monthKey || selectedMonth) : selectedMonth);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -33,13 +34,15 @@ function PlanFormModal({ isOpen, onClose, onSave, editingPlan, selectedMonth }) 
       if (editingPlan) {
         setName(editingPlan.name || '');
         setTargetBudget(editingPlan.targetBudget || '');
+        setMonth(editingPlan.monthKey || selectedMonth || getCurrentMonthKey());
       } else {
         setName('');
         setTargetBudget('');
+        setMonth(selectedMonth || getCurrentMonthKey());
       }
       setError('');
     }
-  }, [editingPlan, isOpen]);
+  }, [editingPlan, isOpen, selectedMonth]);
 
   if (!isOpen) return null;
 
@@ -54,6 +57,10 @@ function PlanFormModal({ isOpen, onClose, onSave, editingPlan, selectedMonth }) 
       setError('Target budget must be greater than 0.');
       return;
     }
+    if (!month) {
+      setError('Please select a target month.');
+      return;
+    }
 
     // Auto-detect matching category from name or default to General
     const lower = name.toLowerCase();
@@ -66,7 +73,7 @@ function PlanFormModal({ isOpen, onClose, onSave, editingPlan, selectedMonth }) 
       targetBudget: amount,
       category,
       color,
-      monthKey: editingPlan ? editingPlan.monthKey : selectedMonth,
+      monthKey: month,
     });
     onClose();
   }
@@ -125,6 +132,24 @@ function PlanFormModal({ isOpen, onClose, onSave, editingPlan, selectedMonth }) 
               />
             </div>
             <span className="input-hint">Maximum amount you aim to spend for this plan.</span>
+          </div>
+
+          <div className="form-group" style={{ width: '100%' }}>
+            <label htmlFor="plan-month-input" className="form-label">
+              Target Month <span className="required">*</span>
+            </label>
+            <input
+              id="plan-month-input"
+              type="month"
+              className="form-input form-control"
+              style={{ width: '100%', boxSizing: 'border-box' }}
+              value={month}
+              onChange={e => { setMonth(e.target.value); setError(''); }}
+              required
+            />
+            <span className="input-hint">
+              This budget plan will apply strictly to {formatMonthLabel(month) || 'the selected month'}.
+            </span>
           </div>
 
           <div className="modal-actions">
@@ -430,10 +455,16 @@ export default function TargetBudgetPanel({ addToast, budgetHook }) {
   function handleSavePlan(formData) {
     if (editingPlan) {
       updatePlan(editingPlan.id, formData);
+      if (formData.monthKey && formData.monthKey !== selectedMonth) {
+        setSelectedMonth(formData.monthKey);
+      }
       if (addToast) addToast(`Plan "${formData.name}" updated successfully!`, 'success');
     } else {
       addPlan(formData);
-      if (addToast) addToast(`Target Budget plan "${formData.name}" created!`, 'success');
+      if (formData.monthKey && formData.monthKey !== selectedMonth) {
+        setSelectedMonth(formData.monthKey);
+      }
+      if (addToast) addToast(`Target Budget plan "${formData.name}" created for ${formatMonthLabel(formData.monthKey)}!`, 'success');
     }
   }
 

@@ -66,7 +66,11 @@ export function useExpenses() {
     async function fetchExpenses() {
       try {
         const res = await fetch(API_URL);
+        const contentType = res.headers.get('content-type') || '';
         if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+        if (!contentType.includes('application/json')) {
+          throw new Error('Backend response is not JSON');
+        }
         const data = await res.json();
 
         if (isMounted) {

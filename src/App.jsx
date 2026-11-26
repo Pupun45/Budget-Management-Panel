@@ -76,6 +76,9 @@ export default function App() {
 
   function handleEditSave(id, originalMonthKey, updatedData) {
     editExpense(id, originalMonthKey, updatedData);
+    if (editingExpense?.planId && editingExpense.planId !== updatedData.planId) {
+      budgetHook.deleteExpenseFromPlan(editingExpense.planId, id);
+    }
     if (updatedData.planId) {
       budgetHook.addExpenseToPlan(updatedData.planId, {
         id,

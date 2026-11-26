@@ -1,6 +1,6 @@
 // src/hooks/useBudgetPlans.js
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { getCurrentMonthKey, generateId } from '../utils/helpers';
+import { getCurrentMonthKey, getMonthKey, generateId } from '../utils/helpers';
 
 const STORAGE_KEY = 'budget_panel_target_plans_v1';
 const API_URL = '/api/budgets';
@@ -11,7 +11,15 @@ const API_URL = '/api/budgets';
 function loadFromStorage() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map(p => ({
+          ...p,
+          monthKey: p.monthKey || (p.createdAt ? getMonthKey(p.createdAt) : getCurrentMonthKey()),
+        }));
+      }
+    }
   } catch (e) {
     console.error('Failed to load budget plans from localStorage:', e);
   }
@@ -43,11 +51,20 @@ export function useBudgetPlans() {
       setLoading(true);
       try {
         const res = await fetch(API_URL);
+        const contentType = res.headers.get('content-type') || '';
         if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+        if (!contentType.includes('application/json')) {
+          throw new Error('Backend response is not JSON');
+        }
         const data = await res.json();
 
         if (isMounted) {
           if (Array.isArray(data)) {
+            const normalizedData = data.map(p => ({
+              ...p,
+              id: String(p.id || p._id),
+              monthKey: p.monthKey || (p.createdAt ? getMonthKey(p.createdAt) : getCurrentMonthKey()),
+            }));
             const localStored = loadFromStorage();
             // If remote DB is empty but we have local plans, migrate them
             if (data.length === 0 && localStored.length > 0) {
@@ -65,12 +82,17 @@ export function useBudgetPlans() {
               const refetchRes = await fetch(API_URL);
               const refetched = await refetchRes.json();
               if (Array.isArray(refetched)) {
-                setPlans(refetched);
-                saveToStorage(refetched);
+                const normalizedRefetched = refetched.map(p => ({
+                  ...p,
+                  id: String(p.id || p._id),
+                  monthKey: p.monthKey || (p.createdAt ? getMonthKey(p.createdAt) : getCurrentMonthKey()),
+                }));
+                setPlans(normalizedRefetched);
+                saveToStorage(normalizedRefetched);
               }
             } else {
-              setPlans(data);
-              saveToStorage(data);
+              setPlans(normalizedData);
+              saveToStorage(normalizedData);
             }
           }
           setSyncStatus('connected');
@@ -95,10 +117,18 @@ export function useBudgetPlans() {
     saveToStorage(plans);
   }, [plans]);
 
-  // Filter plans for the currently selected month
+  // Filter plans strictly for the currently selected month
   const currentMonthPlans = useMemo(() => {
-    return plans.filter(p => p.monthKey === selectedMonth);
+    return plans.filter(p => (p.monthKey || getCurrentMonthKey()) === selectedMonth);
   }, [plans, selectedMonth]);
+
+  // All plans normalized with monthKey
+  const allPlans = useMemo(() => {
+    return plans.map(p => ({
+      ...p,
+      monthKey: p.monthKey || (p.createdAt ? getMonthKey(p.createdAt) : getCurrentMonthKey()),
+    }));
+  }, [plans]);
 
   // Compute top level totals for the selected month
   const totals = useMemo(() => {
@@ -134,11 +164,12 @@ export function useBudgetPlans() {
    */
   const addPlan = useCallback(async (planData) => {
     const tempId = `temp-${generateId()}`;
+    const targetMonth = planData.monthKey || selectedMonth || getCurrentMonthKey();
     const newPlan = {
       id: tempId,
       name: planData.name.trim(),
       targetBudget: Number(planData.targetBudget),
-      monthKey: planData.monthKey || selectedMonth,
+      monthKey: targetMonth,
       category: planData.category || 'General',
       color: planData.color || '#4f46e5',
       expenses: [],
@@ -157,7 +188,11 @@ export function useBudgetPlans() {
 
       if (res.ok) {
         const saved = await res.json();
-        setPlans(prev => prev.map(p => (p.id === tempId ? { ...saved, id: String(saved.id || saved._id) } : p)));
+        setPlans(prev => prev.map(p => (p.id === tempId ? {
+          ...saved,
+          id: String(saved.id || saved._id),
+          monthKey: saved.monthKey || targetMonth,
+        } : p)));
         setSyncStatus('connected');
         return saved;
       }
@@ -180,6 +215,7 @@ export function useBudgetPlans() {
           ...p,
           ...updatedFields,
           targetBudget: updatedFields.targetBudget !== undefined ? Number(updatedFields.targetBudget) : p.targetBudget,
+          monthKey: updatedFields.monthKey || p.monthKey,
         };
       }
       return p;
@@ -194,7 +230,11 @@ export function useBudgetPlans() {
 
       if (res.ok) {
         const saved = await res.json();
-        setPlans(prev => prev.map(p => (p.id === id ? { ...saved, id: String(saved.id || saved._id) } : p)));
+        setPlans(prev => prev.map(p => (p.id === id ? {
+          ...saved,
+          id: String(saved.id || saved._id),
+          monthKey: saved.monthKey || updatedFields.monthKey || p.monthKey,
+        } : p)));
         setSyncStatus('connected');
       }
     } catch (err) {
@@ -301,7 +341,7 @@ export function useBudgetPlans() {
 
   return {
     plans: currentMonthPlans,
-    allPlans: plans,
+    allPlans,
     totals,
     selectedMonth,
     setSelectedMonth,
